@@ -129,7 +129,7 @@ npm run dev
 
 ## Submission & Notes
 For the detailed architectural writeups, product decisions, and implementation trade-offs, refer to the submission notes:
-* **[ARCHITECTURE.md](file:///d:/ParcelPilot-CalQuity_Assessment/parcelpilot/SUBMISSION.md)**
+* **[ARCHITECTURE.md](https://github.com/sweety-mahale/ParcelPilot-InternalOpsChatbot/blob/main/ARCHITECTURE.md)**
 
 ## API Docs
 Once backend is running: http://localhost:8000/docs
