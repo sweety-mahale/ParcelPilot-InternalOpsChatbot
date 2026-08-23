@@ -43,7 +43,7 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
     llm = ChatGoogleGenerativeAI(
         model="gemini-3.5-flash",
         google_api_key=settings.google_api_key,
-        thinking_level="minimal",
+        thinking_budget=0,
         streaming=True,
     ).bind_tools(all_tools)
 
@@ -59,7 +59,8 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
         
         # Inject dummy base64 thought signatures for tool call history items
         # to prevent "Function call is missing a thought_signature" API validation crashes.
-        for msg in messages:
+        for idx, msg in enumerate(messages):
+            print(f"[DEBUG LOG] Msg {idx}: type={type(msg)}, tool_calls={getattr(msg, 'tool_calls', None)}, kwargs={getattr(msg, 'additional_kwargs', None)}", flush=True)
             if isinstance(msg, AIMessage) and msg.tool_calls:
                 if "__gemini_function_call_thought_signatures__" not in msg.additional_kwargs:
                     msg.additional_kwargs["__gemini_function_call_thought_signatures__"] = {}
@@ -69,8 +70,9 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
                 
                 for tc in msg.tool_calls:
                     tc_id = tc.get("id")
-                    if tc_id and tc_id not in msg.additional_kwargs["__gemini_function_call_thought_signatures__"]:
+                    if tc_id:
                         msg.additional_kwargs["__gemini_function_call_thought_signatures__"][tc_id] = dummy_sig
+                print(f"[DEBUG LOG] Msg {idx} post-injection kwargs: {msg.additional_kwargs}", flush=True)
 
         full_messages = [SystemMessage(content=system_prompt)] + messages
         response = await llm.ainvoke(full_messages)
