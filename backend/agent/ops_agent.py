@@ -43,6 +43,7 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
     llm = ChatGoogleGenerativeAI(
         model="gemini-3.5-flash",
         google_api_key=settings.google_api_key,
+        thinking_level="minimal",
         streaming=True,
     ).bind_tools(all_tools)
 
