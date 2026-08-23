@@ -235,7 +235,7 @@ export default function ChatWindow({ prefillQuery, onPrefillConsumed }: Props) {
         break;
 
       case 'error':
-        updateMessage(msgId, { content: `⚠️ ${event.error ?? 'Error'}`, isStreaming: false });
+        updateMessage(msgId, { content: `⚠️ ${event.error || event.message || 'Error'}`, isStreaming: false });
         break;
     }
   }, []);
