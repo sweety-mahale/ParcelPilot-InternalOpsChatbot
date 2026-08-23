@@ -41,7 +41,7 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
 
     # LLM with tool binding
     llm = ChatGoogleGenerativeAI(
-        model="gemini-2.0-flash",
+        model="gemini-3.5-flash",
         google_api_key=settings.google_api_key,
         streaming=True,
     ).bind_tools(all_tools)
