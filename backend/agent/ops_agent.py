@@ -44,7 +44,7 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
         model="gemini-3.5-flash",
         google_api_key=settings.google_api_key,
         include_thoughts=True,
-        streaming=True,
+        streaming=False,
     ).bind_tools(all_tools)
 
     system_prompt = OPS_SYSTEM_PROMPT.replace(
@@ -249,6 +249,25 @@ async def stream_agent_response(
                         full_response += content_str
                         yield _sse({"type": "token", "content": content_str})
 
+            elif kind == "on_chat_model_end":
+                output = data.get("output")
+                if output and hasattr(output, "content") and output.content:
+                    content_str = ""
+                    if isinstance(output.content, str):
+                        content_str = output.content
+                    elif isinstance(output.content, list):
+                        for part in output.content:
+                            if isinstance(part, str):
+                                content_str += part
+                            elif isinstance(part, dict) and part.get("type") == "text":
+                                content_str += part.get("text", "")
+                            elif isinstance(part, dict) and "text" in part:
+                                content_str += part["text"]
+                    
+                    if content_str and not full_response:
+                        full_response = content_str
+                        yield _sse({"type": "token", "content": content_str})
+
         # Deduplicate sources
         seen = set()
         unique_sources = []
@@ -298,6 +317,22 @@ async def resume_after_confirmation(
                         content_str = chunk.content
                     elif isinstance(chunk.content, list):
                         for part in chunk.content:
+                            if isinstance(part, str):
+                                content_str += part
+                            elif isinstance(part, dict) and part.get("type") == "text":
+                                content_str += part.get("text", "")
+                            elif isinstance(part, dict) and "text" in part:
+                                content_str += part["text"]
+                    if content_str:
+                        yield _sse({"type": "token", "content": content_str})
+            elif kind == "on_chat_model_end":
+                output = data.get("output")
+                if output and hasattr(output, "content") and output.content:
+                    content_str = ""
+                    if isinstance(output.content, str):
+                        content_str = output.content
+                    elif isinstance(output.content, list):
+                        for part in output.content:
                             if isinstance(part, str):
                                 content_str += part
                             elif isinstance(part, dict) and part.get("type") == "text":
