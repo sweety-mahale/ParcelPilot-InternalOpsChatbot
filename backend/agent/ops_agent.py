@@ -55,8 +55,25 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
 
     async def call_model(state: AgentState) -> dict:
         """Router/LLM node — decides which tools to call or generates response."""
-        messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
-        response = await llm.ainvoke(messages)
+        messages = list(state["messages"])
+        
+        # Inject dummy base64 thought signatures for tool call history items
+        # to prevent "Function call is missing a thought_signature" API validation crashes.
+        for msg in messages:
+            if isinstance(msg, AIMessage) and msg.tool_calls:
+                if "__gemini_function_call_thought_signatures__" not in msg.additional_kwargs:
+                    msg.additional_kwargs["__gemini_function_call_thought_signatures__"] = {}
+                
+                # Base64 string of b"skip_thought_signature_validator"
+                dummy_sig = "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I="
+                
+                for tc in msg.tool_calls:
+                    tc_id = tc.get("id")
+                    if tc_id and tc_id not in msg.additional_kwargs["__gemini_function_call_thought_signatures__"]:
+                        msg.additional_kwargs["__gemini_function_call_thought_signatures__"][tc_id] = dummy_sig
+
+        full_messages = [SystemMessage(content=system_prompt)] + messages
+        response = await llm.ainvoke(full_messages)
         return {"messages": [response]}
 
     async def should_continue(state: AgentState) -> str:
