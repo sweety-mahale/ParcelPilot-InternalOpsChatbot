@@ -134,13 +134,5 @@ For the detailed architectural writeups, product decisions, and implementation t
 ## API Docs
 Once backend is running: http://localhost:8000/docs
 
-## Key Features
-- 🤖 LangGraph agent with tool calling (search docs, query data, execute actions)
-- 🔍 pgvector RAG with source reliability ranking
-- ⚠️ Explicit deprecated/historical source flagging
-- 🔒 Granular Tool-Layer RBAC checks matching user roles
-- ✅ Confirmation gate before any state-changing action
-- 📊 Proactive issue detection (SLA breaches, security incidents, patterns)
-- 📡 Server-Sent Events streaming with transitioning tool trace
-- 🔑 Session persistence & unauthorized (401) logout event catch
+
 
