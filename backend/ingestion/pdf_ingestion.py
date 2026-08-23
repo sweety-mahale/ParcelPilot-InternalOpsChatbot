@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pdfplumber
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from config import get_settings
@@ -17,7 +16,17 @@ from core.source_ranker import (
 )
 
 settings = get_settings()
-MODEL = SentenceTransformer("all-MiniLM-L6-v2")
+_model = None
+
+def get_model():
+    global _model
+    if _model is None:
+        from sentence_transformers import SentenceTransformer
+        import torch
+        torch.set_num_threads(1)
+        _model = SentenceTransformer("all-MiniLM-L6-v2")
+    return _model
+
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
 
@@ -67,7 +76,7 @@ async def ingest_pdfs(conn):
         chunks = chunk_text(text, pdf_file)
 
         # Embed all chunks in one batch
-        embeddings = MODEL.encode(
+        embeddings = get_model().encode(
             [c["content"] for c in chunks],
             show_progress_bar=False,
             batch_size=32,

@@ -1,15 +1,20 @@
 from typing import Optional
 import asyncpg
-from sentence_transformers import SentenceTransformer
 from core.source_ranker import RANK_LABELS, RANK_DESCRIPTIONS
 
-_model: Optional[SentenceTransformer] = None
+_model: Optional[object] = None
 
 
-def get_model() -> SentenceTransformer:
+def get_model():
     global _model
     if _model is None:
+        from sentence_transformers import SentenceTransformer
+        import torch
+        import gc
+        # Limit PyTorch threads to reduce RAM usage
+        torch.set_num_threads(1)
         _model = SentenceTransformer("all-MiniLM-L6-v2")
+        gc.collect()
     return _model
 
 
