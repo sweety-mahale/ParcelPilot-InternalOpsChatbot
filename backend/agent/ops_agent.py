@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, AIMessage, ToolMessage, System
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
+from langgraph.checkpoint.memory import MemorySaver
 
 from auth.mock_users import get_user
 from agent.graph_state import AgentState
@@ -21,9 +22,8 @@ from config import get_settings
 
 settings = get_settings()
 
-# In-memory store for interrupt/resume state (keyed by thread_id)
-# In production, this would be persisted to Redis/Postgres
-_thread_store: dict[str, AgentState] = {}
+# Global in-memory checkpointer for thread state persistence across API requests
+_memory = MemorySaver()
 
 
 def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
@@ -124,7 +124,7 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
     )
     graph.add_edge("interrupt", END)  # Pause here — resume via /chat/confirm
 
-    return graph.compile()
+    return graph.compile(checkpointer=_memory)
 
 
 async def stream_agent_response(
@@ -139,40 +139,44 @@ async def stream_agent_response(
     Yields: tool_start, tool_end, token, action_required, done events.
     """
     graph = build_agent(conn, user_email)
+    config = {"configurable": {"thread_id": thread_id}}
 
-    # Build message history
-    lc_messages = []
-    for m in history:
-        if m["role"] == "user":
-            lc_messages.append(HumanMessage(content=m["content"]))
-        elif m["role"] == "assistant":
-            lc_messages.append(AIMessage(content=m["content"]))
+    state = await graph.aget_state(config)
+    if not state.values:
+        # Build initial message history
+        lc_messages = []
+        for m in history:
+            if m["role"] == "user":
+                lc_messages.append(HumanMessage(content=m["content"]))
+            elif m["role"] == "assistant":
+                lc_messages.append(AIMessage(content=m["content"]))
 
-    lc_messages.append(HumanMessage(content=message))
+        lc_messages.append(HumanMessage(content=message))
 
-    initial_state: AgentState = {
-        "messages": lc_messages,
-        "pending_action": None,
-        "action_confirmed": None,
-        "thread_id": thread_id,
-        "user_email": user_email,
-    }
+        initial_state: AgentState = {
+            "messages": lc_messages,
+            "pending_action": None,
+            "action_confirmed": None,
+            "thread_id": thread_id,
+            "user_email": user_email,
+        }
+        input_data = initial_state
+    else:
+        input_data = {
+            "messages": [HumanMessage(content=message)],
+            "pending_action": None,
+            "action_confirmed": None,
+        }
 
     sources = []
     full_response = ""
-    collected_messages = list(initial_state["messages"])
 
     try:
-        async for event in graph.astream_events(initial_state, version="v2"):
+        async for event in graph.astream_events(input_data, config, version="v2"):
             kind = event.get("event")
             data = event.get("data", {})
 
-            if kind == "on_chat_model_end":
-                output = data.get("output")
-                if output:
-                    collected_messages.append(output)
-
-            elif kind == "on_tool_start":
+            if kind == "on_tool_start":
                 tool_name = event.get("name", "")
                 tool_input = data.get("input", {})
                 yield _sse({"type": "tool_start", "tool": tool_name, "input": _truncate(str(tool_input))})
@@ -180,8 +184,6 @@ async def stream_agent_response(
             elif kind == "on_tool_end":
                 tool_name = event.get("name", "")
                 raw_output = data.get("output", {})
-                if raw_output:
-                    collected_messages.append(raw_output)
                 output = _parse_tool_output(raw_output)
 
                 # Extract sources from document search results
@@ -198,17 +200,6 @@ async def stream_agent_response(
                 # Check if action preview was returned (needs confirmation)
                 if tool_name == "perform_action" and isinstance(output, dict):
                     if output.get("status") == "preview":
-                        # Store state for resume
-                        _thread_store[thread_id] = {
-                            "messages": collected_messages,
-                            "pending_action": {
-                                "action_type": output.get("action_type"),
-                                "params": output.get("params"),
-                            },
-                            "action_confirmed": None,
-                            "thread_id": thread_id,
-                            "user_email": user_email,
-                        }
                         yield _sse({
                             "type": "action_required",
                             "thread_id": thread_id,
@@ -261,21 +252,22 @@ async def resume_after_confirmation(
     confirmed: bool,
 ) -> AsyncIterator[str]:
     """Resume agent execution after user confirms or cancels an action."""
+    graph = build_agent(conn, user_email)
+    config = {"configurable": {"thread_id": thread_id}}
+
+    state = await graph.aget_state(config)
+    if not state.values:
+        yield _sse({"type": "error", "message": "Session expired. Please repeat your request."})
+        return
+
     if confirmed:
         # Re-run the action with confirmed=True
-        graph = build_agent(conn, user_email)
-        state = _thread_store.get(thread_id)
-        if not state:
-            yield _sse({"type": "error", "message": "Session expired. Please repeat your request."})
-            return
+        input_data = {
+            "messages": [HumanMessage(content="Yes, confirmed. Please proceed with the action.")],
+            "action_confirmed": True,
+        }
 
-        # Inject a human confirmation message
-        state["messages"] = list(state["messages"]) + [
-            HumanMessage(content="Yes, confirmed. Please proceed with the action.")
-        ]
-        state["action_confirmed"] = True
-
-        async for event in graph.astream_events(state, version="v2"):
+        async for event in graph.astream_events(input_data, config, version="v2"):
             kind = event.get("event")
             data = event.get("data", {})
             print(f"CONFIRM EVENT: kind={kind}, name={event.get('name')}, data_keys={list(data.keys())}", flush=True)
@@ -296,17 +288,18 @@ async def resume_after_confirmation(
                     if content_str:
                         yield _sse({"type": "token", "content": content_str})
             elif kind == "on_tool_end":
+                tool_name = event.get("name", "")
                 raw_output = data.get("output", {})
                 output = _parse_tool_output(raw_output)
                 if isinstance(output, dict) and output.get("status") == "executed":
                     yield _sse({"type": "action_done", "receipt": output.get("receipt")})
 
         yield _sse({"type": "done", "sources": []})
-        _thread_store.pop(thread_id, None)
     else:
+        # If cancelled, clear the pending action from state checkpointer
+        await graph.aupdate_state(config, {"pending_action": None, "action_confirmed": False})
         yield _sse({"type": "token", "content": "Action cancelled. No changes were made."})
         yield _sse({"type": "done", "sources": []})
-        _thread_store.pop(thread_id, None)
 
 
 def _sse(data: dict) -> str:
