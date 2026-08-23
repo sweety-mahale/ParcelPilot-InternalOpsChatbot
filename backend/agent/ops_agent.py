@@ -41,12 +41,8 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
 
     # LLM with tool binding
     llm = ChatGoogleGenerativeAI(
-        model="gemini-3.5-flash",
+        model="gemini-3.1-flash-lite",
         google_api_key=settings.google_api_key,
-        thinking_config={
-            "thinking_level": "low",
-            "include_thoughts": True,
-        },
         streaming=False,
     ).bind_tools(all_tools)
 
@@ -59,33 +55,6 @@ def build_agent(conn: Union[asyncpg.Connection, asyncpg.Pool], user_email: str):
     async def call_model(state: AgentState) -> dict:
         """Router/LLM node — decides which tools to call or generates response."""
         messages = list(state["messages"])
-        
-        # Inject dummy base64 thought signatures for tool call history items
-        # to prevent "Function call is missing a thought_signature" API validation crashes.
-        for idx, msg in enumerate(messages):
-            if isinstance(msg, AIMessage) and msg.tool_calls:
-                if "__gemini_function_call_thought_signatures__" not in msg.additional_kwargs:
-                    msg.additional_kwargs["__gemini_function_call_thought_signatures__"] = {}
-                
-                # Base64 string of b"skip_thought_signature_validator"
-                dummy_sig = "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I="
-                
-                for tc in msg.tool_calls:
-                    tc_id = tc.get("id")
-                    if tc_id:
-                        msg.additional_kwargs["__gemini_function_call_thought_signatures__"][tc_id] = dummy_sig
-                
-                # Reconstruct and inject a matching thinking content block to satisfy position 2 constraints
-                if not msg.content or isinstance(msg.content, str):
-                    msg.content = [
-                        {
-                            "type": "thinking",
-                            "thinking": "Analyzing structured data queries.",
-                            "signature": dummy_sig
-                        }
-                    ]
-                print(f"[DEBUG LOG] Msg {idx} post-injection kwargs: {msg.additional_kwargs}, content={msg.content}", flush=True)
-
         full_messages = [SystemMessage(content=system_prompt)] + messages
         response = await llm.ainvoke(full_messages)
         return {"messages": [response]}
