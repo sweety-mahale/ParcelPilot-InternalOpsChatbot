@@ -11,8 +11,10 @@ def get_model():
         from sentence_transformers import SentenceTransformer
         import torch
         import gc
-        # Limit PyTorch threads to reduce RAM usage
+        # Limit PyTorch threads and disable gradients to save RAM
         torch.set_num_threads(1)
+        torch.set_num_interop_threads(1)
+        torch.set_grad_enabled(False)
         _model = SentenceTransformer("all-MiniLM-L6-v2")
         gc.collect()
     return _model
@@ -31,8 +33,26 @@ async def similarity_search(
     - source_types → optional filter list (e.g. ["policy", "sop"])
     Results ordered: similarity DESC, reliability_rank ASC (most trusted first).
     """
+    import torch
+    import gc
+    
+    # Clean memory before starting PyTorch inference
+    gc.collect()
+    
     model = get_model()
-    raw_embedding = model.encode(query).tolist()
+    
+    # Run PyTorch inference with absolute minimum memory allocation
+    with torch.no_grad():
+        raw_embedding = model.encode(
+            query,
+            batch_size=1,
+            show_progress_bar=False,
+            convert_to_numpy=True
+        ).tolist()
+        
+    # Free temporary inference tensors immediately
+    gc.collect()
+    
     # asyncpg can't auto-serialize a Python list to pgvector — pass as string
     vec_str = "[" + ",".join(str(x) for x in raw_embedding) + "]"
 

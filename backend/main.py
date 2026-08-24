@@ -44,8 +44,8 @@ async def lifespan(app: FastAPI):
     try:
         app.state.db_pool = await asyncpg.create_pool(
             dsn,
-            min_size=2,
-            max_size=10,
+            min_size=1,
+            max_size=3,
             statement_cache_size=0
         )
         print("[DEBUG STARTUP] Database connection pool created successfully!", flush=True)
