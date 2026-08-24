@@ -1,6 +1,10 @@
 """
 ParcelPilot Internal Ops AI Agent — FastAPI Application
 """
+import sys
+sys.stdout.reconfigure(line_buffering=True)
+sys.stderr.reconfigure(line_buffering=True)
+
 import os
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -8,6 +12,8 @@ os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
+print("[DEBUG STARTUP] Main script loaded, importing dependencies...", flush=True)
 
 import logging
 from contextlib import asynccontextmanager
@@ -31,15 +37,23 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    print("[DEBUG STARTUP] Lifespan starting up...", flush=True)
     logger.info("ParcelPilot backend starting up")
     dsn = settings.database_url.replace("postgresql+asyncpg://", "postgresql://")
-    app.state.db_pool = await asyncpg.create_pool(
-        dsn,
-        min_size=2,
-        max_size=10,
-        statement_cache_size=0
-    )
+    print(f"[DEBUG STARTUP] Connecting to database DSN: {dsn.split('@')[-1]}", flush=True)
+    try:
+        app.state.db_pool = await asyncpg.create_pool(
+            dsn,
+            min_size=2,
+            max_size=10,
+            statement_cache_size=0
+        )
+        print("[DEBUG STARTUP] Database connection pool created successfully!", flush=True)
+    except Exception as e:
+        print(f"[DEBUG STARTUP] FAILED to connect/create pool: {e}", flush=True)
+        raise e
     yield
+    print("[DEBUG STARTUP] Lifespan shutting down...", flush=True)
     logger.info("ParcelPilot backend shutting down")
     await app.state.db_pool.close()
 
