@@ -21,6 +21,7 @@ alembic==1.14.0
 # Auth
 python-jose==3.3.0
 passlib==1.7.4
+bcrypt
 
 # Data ingestion
 pdfplumber==0.11.8
