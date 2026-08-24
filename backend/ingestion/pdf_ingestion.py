@@ -16,16 +16,16 @@ from core.source_ranker import (
 )
 
 settings = get_settings()
-_model = None
+from google import genai
+from google.genai import types
 
-def get_model():
-    global _model
-    if _model is None:
-        from sentence_transformers import SentenceTransformer
-        import torch
-        torch.set_num_threads(1)
-        _model = SentenceTransformer("all-MiniLM-L6-v2")
-    return _model
+_client = None
+
+def get_client():
+    global _client
+    if _client is None:
+        _client = genai.Client(api_key=settings.google_api_key)
+    return _client
 
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
@@ -75,12 +75,14 @@ async def ingest_pdfs(conn):
         text = extract_pdf_text(str(pdf_path))
         chunks = chunk_text(text, pdf_file)
 
-        # Embed all chunks in one batch
-        embeddings = get_model().encode(
-            [c["content"] for c in chunks],
-            show_progress_bar=False,
-            batch_size=32,
-        ).tolist()
+        # Embed all chunks in one batch using Gemini's gemini-embedding-2
+        client = get_client()
+        response = client.models.embed_content(
+            model="models/gemini-embedding-2",
+            contents=[c["content"] for c in chunks],
+            config=types.EmbedContentConfig(output_dimensionality=384)
+        )
+        embeddings = [emb.values for emb in response.embeddings]
 
         for chunk, embedding in zip(chunks, embeddings):
             # asyncpg can't auto-serialize a Python list to pgvector.

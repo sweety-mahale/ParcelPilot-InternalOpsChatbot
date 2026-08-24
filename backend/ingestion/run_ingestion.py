@@ -31,6 +31,9 @@ async def run():
     try:
         print("[Ingestion] Starting data ingestion...")
 
+        print("[Ingestion] Truncating doc_chunks table...")
+        await conn.execute("TRUNCATE TABLE doc_chunks RESTART IDENTITY CASCADE;")
+
         print("[Ingestion] Phase 1: Excel -> Postgres structured tables")
         await ingest_excel(conn)
 
