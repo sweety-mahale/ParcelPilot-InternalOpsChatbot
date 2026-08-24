@@ -3,30 +3,31 @@ uvicorn[standard]==0.29.0
 python-multipart==0.0.9
 
 # LLM + Agent
-langgraph==0.2.35
-langchain==0.3.15
-langchain-google-genai==2.0.9
-langchain-core==0.3.86
+langchain==1.3.16
+langchain-google-genai==4.3.5
+langchain-core==1.6.0
+langgraph==1.2.11
+google-genai==2.19.0
 
 # Embeddings
 sentence-transformers==3.3.1
 
 # Database
-sqlalchemy[asyncio]==2.0.36
+SQLAlchemy==2.0.36
 asyncpg==0.30.0
 pgvector==0.3.6
 alembic==1.14.0
 
 # Auth
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
+python-jose==3.3.0
+passlib==1.7.4
 
 # Data ingestion
 pdfplumber==0.11.8
 openpyxl==3.1.5
 
 # Config
-pydantic-settings==2.6.1
+pydantic-settings==2.15.0
 python-dotenv==1.0.1
 
 # Utilities
