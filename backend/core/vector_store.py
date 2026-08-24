@@ -33,26 +33,61 @@ async def similarity_search(
     - source_types → optional filter list (e.g. ["policy", "sop"])
     Results ordered: similarity DESC, reliability_rank ASC (most trusted first).
     """
-    import torch
-    import gc
-    
-    # Clean memory before starting PyTorch inference
-    gc.collect()
-    
-    model = get_model()
-    
-    # Run PyTorch inference with absolute minimum memory allocation
-    with torch.no_grad():
-        raw_embedding = model.encode(
-            query,
-            batch_size=1,
-            show_progress_bar=False,
-            convert_to_numpy=True
-        ).tolist()
+    # Double-path strategy: attempt to use Hugging Face serverless API first
+    # to avoid loading PyTorch / SentenceTransformer weights into Render's 512MB RAM!
+    raw_embedding = None
+    try:
+        import httpx
+        import os
         
-    # Free temporary inference tensors immediately
-    gc.collect()
-    
+        # Use token if configured, otherwise run unauthenticated
+        headers = {}
+        hf_token = os.getenv("HF_TOKEN")
+        if hf_token:
+            headers["Authorization"] = f"Bearer {hf_token}"
+            
+        url = "https://api-inference.huggingface.co/models/sentence-transformers/all-MiniLM-L6-v2"
+        print("[HF API] Attempting to retrieve embedding from Hugging Face Inference API...", flush=True)
+        response = httpx.post(url, json={"inputs": query}, headers=headers, timeout=5.0)
+        
+        if response.status_code == 200:
+            res_data = response.json()
+            if isinstance(res_data, list):
+                # Handle 2D list response format if Hugging Face wraps it
+                if len(res_data) > 0 and isinstance(res_data[0], list):
+                    raw_embedding = res_data[0]
+                else:
+                    raw_embedding = res_data
+                
+                # Verify dimensions (all-MiniLM-L6-v2 is 384 dimensions)
+                if not isinstance(raw_embedding, list) or len(raw_embedding) != 384:
+                    print(f"[HF API] Mismatch dimension/type: {type(raw_embedding)} len={len(raw_embedding) if isinstance(raw_embedding, list) else 'N/A'}", flush=True)
+                    raw_embedding = None
+        else:
+            print(f"[HF API] Non-200 response: {response.status_code} - {response.text}", flush=True)
+    except Exception as e:
+        print(f"[HF API] Error during Hugging Face API call: {e}", flush=True)
+
+    # Fallback to local PyTorch model if API failed or returned invalid data
+    if raw_embedding is None:
+        print("[HF API Fallback] Loading local PyTorch model...", flush=True)
+        import torch
+        import gc
+        
+        gc.collect()
+        model = get_model()
+        
+        with torch.no_grad():
+            raw_embedding = model.encode(
+                query,
+                batch_size=1,
+                show_progress_bar=False,
+                convert_to_numpy=True
+            ).tolist()
+            
+        gc.collect()
+        print("[HF API Fallback] Successfully encoded query locally using PyTorch.", flush=True)
+        
     # asyncpg can't auto-serialize a Python list to pgvector — pass as string
     vec_str = "[" + ",".join(str(x) for x in raw_embedding) + "]"
 
